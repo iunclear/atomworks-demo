@@ -1,0 +1,94 @@
+import { defineConfig, loadEnv } from 'vite'
+import react from '@vitejs/plugin-react'
+import { Readable } from 'node:stream'
+import { handleApi } from './src/server/agent.js'
+
+function localApi(env) {
+  const mount = (server) => {
+    server.middlewares.use(async (req, res, next) => {
+      if (!req.url?.startsWith('/api/')) return next()
+      const control = new AbortController()
+      res.on('close', () => {
+        if (!res.writableFinished) control.abort()
+      })
+      try {
+        const request = new Request(
+          `http://${req.headers.host || 'localhost'}${req.url}`,
+          {
+            method: req.method,
+            headers: req.headers,
+            signal: control.signal,
+            ...(req.method === 'GET' || req.method === 'HEAD'
+              ? {}
+              : { body: Readable.toWeb(req), duplex: 'half' }),
+          },
+        )
+        const provider =
+          env.ATOMWORKS_AI_URL && env.ATOMWORKS_AI_MODEL
+            ? async (messages, signal) => {
+                const nativeOllama = new URL(
+                  env.ATOMWORKS_AI_URL,
+                ).pathname.endsWith('/api/chat')
+                const response = await fetch(env.ATOMWORKS_AI_URL, {
+                  method: 'POST',
+                  signal: AbortSignal.any([signal, AbortSignal.timeout(85000)]),
+                  headers: {
+                    'Content-Type': 'application/json',
+                    ...(env.ATOMWORKS_AI_KEY
+                      ? { Authorization: `Bearer ${env.ATOMWORKS_AI_KEY}` }
+                      : {}),
+                  },
+                  body: JSON.stringify(
+                    nativeOllama
+                      ? {
+                          model: env.ATOMWORKS_AI_MODEL,
+                          messages,
+                          stream: false,
+                          think: false,
+                          format: 'json',
+                          options: { temperature: 0.2, num_predict: 2100 },
+                        }
+                      : {
+                          model: env.ATOMWORKS_AI_MODEL,
+                          messages,
+                          max_tokens: 2500,
+                          temperature: 0.2,
+                          response_format: { type: 'json_object' },
+                        },
+                  ),
+                })
+                if (!response.ok) {
+                  await response.body?.cancel()
+                  throw new Error('上游不可用')
+                }
+                const data = await response.json()
+                return nativeOllama
+                  ? data.message?.content
+                  : data.choices?.[0]?.message?.content
+              }
+            : undefined
+        const response = await handleApi(request, {
+          provider,
+          label: env.ATOMWORKS_AI_MODEL,
+        })
+        if (res.destroyed) return
+        res.writeHead(response.status, Object.fromEntries(response.headers))
+        res.end(await response.text())
+      } catch {
+        if (res.destroyed) return
+        if (!res.headersSent)
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '本地服务无法完成请求。' }))
+      }
+    })
+  }
+  return {
+    name: 'atomworks-local-ai',
+    configureServer: mount,
+    configurePreviewServer: mount,
+  }
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), localApi(loadEnv(mode, process.cwd(), 'ATOMWORKS_'))],
+}))
