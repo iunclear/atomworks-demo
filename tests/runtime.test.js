@@ -146,3 +146,54 @@ test('cloud data adapter persists, scopes by project, binds parameters, limits k
   )
   sql.close()
 })
+
+test('native blocking dialogs are rejected or bridged, and the model gets the validation error once', async () => {
+  assert.throws(
+    () =>
+      checkCode({
+        ...baseline,
+        files: {
+          ...files,
+          'app.js': "if (window.confirm('删除？')) doSomething()",
+        },
+      }),
+    /atomworks\.ui\.confirm/,
+  )
+  assert.match(
+    checkCode({
+      ...baseline,
+      files: { ...files, 'app.js': "alert('操作完成')" },
+    }).files['app.js'],
+    /window\.atomworks\.ui\.alert/,
+  )
+  let calls = 0
+  const request = new Request('https://demo.test/api/build', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: '做一个支持确认删除的清单' }),
+  })
+  const result = await handleApi(request, {
+    provider: async (messages) => {
+      if (++calls === 1)
+        return {
+          action: 'build',
+          name: '清单',
+          summary: '删除',
+          files: { ...files, 'app.js': 'confirm("删除？")' },
+        }
+      assert.match(messages.at(-1).content, /await atomworks\.ui\.confirm/)
+      return {
+        action: 'build',
+        name: '清单',
+        summary: '删除',
+        files: {
+          ...files,
+          'app.js':
+            'async function remove(){ return await atomworks.ui.confirm("删除？"); }',
+        },
+      }
+    },
+  })
+  assert.equal(result.status, 200)
+  assert.equal(calls, 2)
+})

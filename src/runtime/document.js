@@ -63,8 +63,67 @@ function installBridge(key) {
       }
     })
   }
+  const dialogs = []
+  let showing = false
+  const showNext = () => {
+    const item = dialogs[0]
+    if (showing || !item) return
+    showing = true
+    const modal = document.createElement('dialog')
+    modal.setAttribute('aria-label', item.ask ? '确认应用操作' : '应用消息')
+    modal.style.cssText =
+      'background:#fff;color:#231d30;border:1px solid #e5dcef;border-radius:12px;padding:20px;width:min(360px,calc(100% - 28px));font:14px/1.6 system-ui;box-shadow:0 12px 44px #21162d36'
+    const prompt = document.createElement('p')
+    prompt.style.margin = '0 0 16px'
+    prompt.style.overflowWrap = 'anywhere'
+    prompt.textContent = item.message
+    const actions = document.createElement('div')
+    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px'
+    const button = (label, value) => {
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.textContent = label
+      el.style.cssText =
+        'border:1px solid #cfc3e0;border-radius:6px;padding:5px 11px;cursor:pointer;background:white;color:#282037;font:inherit'
+      el.addEventListener('click', () => modal.close(value ? 'yes' : 'no'))
+      return el
+    }
+    if (item.ask) actions.append(button('取消', false))
+    actions.append(button('确认', true))
+    modal.append(prompt, actions)
+    modal.addEventListener(
+      'close',
+      () => {
+        modal.remove()
+        dialogs.shift()
+        showing = false
+        item.resolve(modal.returnValue === 'yes')
+        showNext()
+      },
+      { once: true },
+    )
+    document.body.append(modal)
+    modal.showModal()
+  }
+  const ask = (message, confirmation) =>
+    new Promise((resolve) => {
+      if (dialogs.length >= 4) {
+        resolve(false)
+        return
+      }
+      dialogs.push({
+        message: String(message).slice(0, 360),
+        ask: confirmation,
+        resolve,
+      })
+      showNext()
+    })
   Object.defineProperty(window, 'atomworks', {
     value: Object.freeze({
+      ui: Object.freeze({
+        confirm: (message) => ask(message, true),
+        alert: (message) => ask(message, false),
+      }),
       data: Object.freeze({
         get: (name) => send('get', name),
         set: (name, value) => send('set', name, value),

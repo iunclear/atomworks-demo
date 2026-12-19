@@ -147,3 +147,32 @@ test('错误明确呈现，不自动退回静态模板', async ({ page }) => {
     "throw new Error('模拟运行错误')",
   )
 })
+
+test('生成应用可在隔离预览中确认或取消删除，不依赖浏览器原生弹窗', async ({
+  page,
+}) => {
+  const testApp = {
+    ...artifact,
+    files: {
+      ...artifact.files,
+      'index.html':
+        '<main><h1>登记记录</h1><button type="button" id="del">删除记录</button><p id="entry">需要删除的记录</p></main>',
+      'app.js': `document.getElementById('del').addEventListener('click',async()=>{if(await atomworks.ui.confirm('确认清除该记录吗？'))document.getElementById('entry').remove()})`,
+    },
+  }
+  await setup(page, (r) =>
+    r.fulfill({
+      json: { action: 'build', summary: '测试删除', artifact: testApp },
+    }),
+  )
+  await submit(page, '生成带确认的删除操作')
+  const frame = page.frameLocator('iframe[title="工时台账 · v1"]')
+  await frame.getByRole('button', { name: '删除记录' }).click()
+  const confirm = frame.getByRole('dialog', { name: '确认应用操作' })
+  await expect(confirm).toContainText('确认清除该记录吗？')
+  await confirm.getByRole('button', { name: '取消' }).click()
+  await expect(frame.locator('#entry')).toBeVisible()
+  await frame.getByRole('button', { name: '删除记录' }).click()
+  await confirm.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(frame.locator('#entry')).toHaveCount(0)
+})

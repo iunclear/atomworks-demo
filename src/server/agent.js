@@ -121,28 +121,43 @@ export async function handleApi(
   try {
     if (checkLimit && !(await checkLimit('build')))
       return json({ error: 'AI 请求过于频繁，请稍后重试。' }, 429)
-    let raw
     const messages = codeMessages(input)
-    try {
-      raw = await provider(messages, request.signal)
-    } catch {
-      return json(
-        { error: 'AI 暂时无法响应。可以重试或缩小这次的修改范围。' },
-        502,
-      )
+    let raw, issue
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        raw = await provider(messages, request.signal)
+      } catch {
+        return json(
+          { error: 'AI 暂时无法响应。可以重试或缩小这次的修改范围。' },
+          502,
+        )
+      }
+      try {
+        return json(
+          parseCodeResult(raw, input.base?.format ? input.base : null),
+        )
+      } catch (error) {
+        issue =
+          error instanceof SyntaxError ? 'JSON 不完整或无效' : error.message
+        if (attempt === 0 && !request.signal.aborted) {
+          const output =
+            typeof raw === 'string' ? raw : JSON.stringify(raw ?? null)
+          messages.push(
+            { role: 'assistant', content: output.slice(0, 75000) },
+            {
+              role: 'user',
+              content: `上一份结果未通过检查：${issue}。请返回修复后的完整 JSON 结果，保持原有需求和功能。`,
+            },
+          )
+        }
+      }
     }
-    try {
-      return json(parseCodeResult(raw, input.base?.format ? input.base : null))
-    } catch (error) {
-      const issue =
-        error instanceof SyntaxError ? 'JSON 不完整或无效' : error.message
-      return json(
-        {
-          error: `AI 生成的代码未通过检查（${issue}），未保存新版本。请重试或缩小需求范围。`,
-        },
-        422,
-      )
-    }
+    return json(
+      {
+        error: `AI 生成的代码未通过检查（${issue}），未保存新版本。请重试或缩小需求范围。`,
+      },
+      422,
+    )
   } catch {
     return json({ error: 'AI 服务暂时不可用。' }, 503)
   }
