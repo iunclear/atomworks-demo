@@ -4,5 +4,5 @@
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-01",
   "ai": { "binding": "AI" },
-  "vars": { "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  "vars": { "AI_MODEL": "@cf/qwen/qwen3.8-27b" },
 }

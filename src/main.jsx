@@ -25,6 +25,8 @@ import {
   STORE_KEY,
 } from './engine/workspace.js'
 import { runJob } from './engine/runner.js'
+import { appName } from './runtime/artifact.js'
+import { appData, clearLocalApp } from './runtime/storage.js'
 import { Chat } from './ui/Chat.jsx'
 import { PreviewFrame, Workspace } from './ui/Workspace.jsx'
 import './style.css'
@@ -193,10 +195,13 @@ function App() {
   const [tab, setTab] = useState('preview')
   const [selected, setSelected] = useState(null)
   const [ai, setAI] = useState(false)
+  const [checkingAI, setCheckingAI] = useState(true)
+  const [storageMode, setStorageMode] = useState('browser')
   const [mode, setMode] = useState('local')
   const [mobileView, setMobileView] = useState('chat')
   const [nav, setNav] = useState(false)
   const [modal, setModal] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const [toast, setToast] = useState('')
   const [storageError, setStorageError] = useState(false)
   const controllers = useRef(new Map())
@@ -212,17 +217,26 @@ function App() {
   }, [toast])
   useEffect(() => {
     let open = true
-    fetch('/api/capabilities', { signal: AbortSignal.timeout(5000) })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
+    fetch('/api/capabilities', { signal: controller.signal, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((r) => {
         if (open && r?.ai) {
           setAI(true)
+          setStorageMode(r.storage === 'cloud' ? 'cloud' : 'browser')
           setMode('ai')
         }
       })
       .catch(() => {})
+      .finally(() => {
+        clearTimeout(timer)
+        if (open) setCheckingAI(false)
+      })
     return () => {
       open = false
+      clearTimeout(timer)
+      controller.abort()
     }
   }, [])
   useEffect(() => {
@@ -254,9 +268,10 @@ function App() {
       const history = p.messages
         .slice(-6)
         .map((m) => ({ role: m.role, text: m.text.slice(0, 700) }))
+      const baseline = currentVersion(p)
       runJob(
         job,
-        currentVersion(p)?.spec || null,
+        baseline?.artifact || baseline?.spec || null,
         history,
         controller.signal,
         (phase, activity, brief) =>
@@ -264,7 +279,7 @@ function App() {
       )
         .then((out) => {
           if (!controller.signal.aborted)
-            dispatch({ type: 'DONE', ...meta, ...out })
+            dispatch({ type: 'DONE', ...meta, ...out, storageMode })
         })
         .catch((error) => {
           if (!controller.signal.aborted)
@@ -273,12 +288,12 @@ function App() {
               ...meta,
               error:
                 error.name === 'TimeoutError'
-                  ? 'AI 响应超时。可以重试或改用离线构建。'
+                  ? 'AI 响应超时。可以重试或缩小这次的修改范围。'
                   : error.message || '构建失败。',
             })
         })
     }
-  }, [state])
+  }, [state, storageMode])
   useEffect(
     () => () => {
       for (const controller of controllers.current.values()) controller.abort()
@@ -303,6 +318,7 @@ function App() {
   }
   const submit = (prompt) => {
     setSelected(null)
+    setTab('preview')
     send({ type: 'SUBMIT', prompt, mode })
   }
   const resume = (note, preferred) => {
@@ -314,7 +330,32 @@ function App() {
     setTab('versions')
     setMobileView('workspace')
   }
-  const dismissModal = () => setModal(null)
+  const dismissModal = () => {
+    if (!deleting) setModal(null)
+  }
+  const removeProject = async (target) => {
+    if (
+      deleting ||
+      state.projects.find((p) => p.id === target.id)?.run?.state === 'running'
+    )
+      return
+    setDeleting(true)
+    try {
+      if (target.data?.kind === 'cloud')
+        await appData({ cloudKey: target.data.key }, 'clear')
+      else if (target.data) await clearLocalApp(target.data.key || target.id)
+      dispatch({ type: 'DELETE_PROJECT', pid: target.id })
+      if (target.id === project.id) {
+        setSelected(null)
+        setTab('preview')
+      }
+      setModal(null)
+    } catch (error) {
+      showToast(error.message || '应用数据未删除，请重试。')
+    } finally {
+      setDeleting(false)
+    }
+  }
   return (
     <div className="app-shell">
       {nav && (
@@ -360,7 +401,13 @@ function App() {
               ) : (
                 <FlaskConical size={14} />
               )}
-              <span>{mode === 'ai' ? 'AI 已连接' : '离线模式'}</span>
+              <span>
+                {checkingAI
+                  ? '正在连接 AI…'
+                  : mode === 'ai'
+                    ? 'AI 已连接'
+                    : '离线模式'}
+              </span>
             </span>
             <span className="profile" aria-label="本地用户">
               <Atom size={19} />
@@ -390,6 +437,7 @@ function App() {
             mode={mode}
             setMode={setMode}
             ai={ai}
+            checkingAI={checkingAI}
             submit={submit}
             pause={() => send({ type: 'PAUSE' })}
             resume={(note) => resume(note)}
@@ -452,7 +500,7 @@ function App() {
           <h2>恢复至 v{modal.snapshot.number}？</h2>
           <p>
             「{modal.snapshot.title}
-            」会成为新版本，现有快照和聊天记录仍会保留。后续构建以恢复后的版本为准。
+            」会成为新版本，现有快照和聊天记录仍会保留。后续构建以恢复后的版本为准。应用运行数据不会回滚。
           </p>
           <div className="modal-actions">
             <button type="button" className="subtle-btn" onClick={dismissModal}>
@@ -478,7 +526,7 @@ function App() {
         <Dialog label="确认删除项目" dismiss={dismissModal}>
           <h2>删除「{modal.project.name}」？</h2>
           <p>
-            此设备上的对话、排队任务和版本都会被删除。已导出的文件不受影响。
+            对话、任务、版本及该项目的应用数据都会被删除。已导出的文件不受影响。
           </p>
           <div className="modal-actions">
             <button type="button" className="subtle-btn" onClick={dismissModal}>
@@ -487,17 +535,10 @@ function App() {
             <button
               type="button"
               className="primary-btn danger"
-              onClick={() => {
-                const wasActive = modal.project.id === project.id
-                dispatch({ type: 'DELETE_PROJECT', pid: modal.project.id })
-                if (wasActive) {
-                  setSelected(null)
-                  setTab('preview')
-                }
-                dismissModal()
-              }}
+              disabled={deleting}
+              onClick={() => removeProject(modal.project)}
             >
-              删除项目
+              {deleting ? '正在删除…' : '删除项目'}
             </button>
           </div>
         </Dialog>
@@ -509,9 +550,13 @@ function App() {
           className="full-preview"
         >
           <h2>
-            {modal.snapshot.spec.name} <small>v{modal.snapshot.number}</small>
+            {appName(modal.snapshot)} <small>v{modal.snapshot.number}</small>
           </h2>
-          <PreviewFrame snapshot={modal.snapshot} />
+          <PreviewFrame
+            snapshot={modal.snapshot}
+            project={project}
+            readOnly={project.head !== modal.snapshot.id}
+          />
         </Dialog>
       )}
       {modal?.type === 'help' && (
@@ -527,10 +572,16 @@ function App() {
           </ol>
           <p>
             AI
-            模式会把本轮请求、当前应用配置与近期消息发送给模型。离线模式按规则处理请求，不会联网。项目记录仅保存在此浏览器。
+            模式会把本轮请求、当前应用源码与近期消息发送给模型，不会发送生成应用里的运行数据。离线模式只支持模板，不会替换已有的
+            AI 源码。
           </p>
           <p>
-            目前支持品牌落地页、任务看板、产品目录和习惯追踪。预览中的运行数据是临时的，刷新预览会重置，不会保存用户输入或向外发送。
+            AI
+            生成的应用可保存自己的运行数据，刷新或迭代代码后可继续使用。当前新项目的数据存储：
+            {storageMode === 'cloud'
+              ? '云端（仅当前工作台可访问）'
+              : '此浏览器'}
+            。不支持自定义服务端程序、账号或第三方集成，请不要输入敏感数据。
           </p>
           <div className="modal-actions">
             <button

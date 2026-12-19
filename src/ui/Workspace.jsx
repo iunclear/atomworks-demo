@@ -15,6 +15,9 @@ import {
   Smartphone,
   SquareArrowOutUpRight,
 } from 'lucide-react'
+import { appName, fileNames } from '../runtime/artifact.js'
+import { exportArtifact } from '../runtime/document.js'
+import { CodePreview } from './CodePreview.jsx'
 import { compileApp } from '../engine/render.js'
 import { fieldsChanged, palettes, kinds } from '../engine/spec.js'
 
@@ -50,26 +53,46 @@ const display = (key, value) =>
               )
               .join('\n')
           : value || '—'
-const files = ['index.html', 'styles.css', 'app.js']
+const files = fileNames
+const sourceOf = (version) =>
+  version.artifact?.files || compileApp(version.spec).files
 
-export function PreviewFrame({ snapshot, mobile = false }) {
-  const code = useMemo(() => compileApp(snapshot.spec).html, [snapshot.spec])
+export function PreviewFrame({
+  snapshot,
+  mobile = false,
+  project,
+  readOnly = false,
+}) {
+  const code = useMemo(
+    () => (snapshot.artifact ? null : compileApp(snapshot.spec).html),
+    [snapshot.spec, snapshot.artifact],
+  )
   return (
     <div className={`preview-frame ${mobile ? 'narrow' : ''}`}>
-      <iframe
-        title={`${snapshot.spec.name} · v${snapshot.number}`}
-        sandbox="allow-scripts allow-forms"
-        srcDoc={code}
-      />
+      {snapshot.artifact ? (
+        <CodePreview
+          key={`${snapshot.id}-${readOnly}`}
+          snapshot={snapshot}
+          project={project}
+          readOnly={readOnly}
+        />
+      ) : (
+        <iframe
+          title={`${appName(snapshot)} · v${snapshot.number}`}
+          sandbox="allow-scripts allow-forms"
+          srcDoc={code}
+        />
+      )}
     </div>
   )
 }
 
-function exportHTML(version) {
+function exportHTML(version, project) {
+  const html = version.artifact
+    ? exportArtifact(version.artifact, project.id)
+    : compileApp(version.spec).html
   const url = URL.createObjectURL(
-    new Blob([compileApp(version.spec).html], {
-      type: 'text/html;charset=utf-8',
-    }),
+    new Blob([html], { type: 'text/html;charset=utf-8' }),
   )
   const a = document.createElement('a')
   a.href = url
@@ -80,7 +103,7 @@ function exportHTML(version) {
 
 function CodePanel({ version, copy }) {
   const [file, setFile] = useState(files[0])
-  const content = useMemo(() => compileApp(version.spec).files, [version.spec])
+  const content = useMemo(() => sourceOf(version), [version])
   return (
     <div className="code-panel">
       <div className="file-row">
@@ -148,7 +171,12 @@ function VersionPanel({ project, selected, choose, restore }) {
     versions.find((v) => v.id === focused.parent) ||
     versions.find((v) => v.id !== focused.id) ||
     focused
-  const changes = fieldsChanged(left.spec, focused.spec)
+  const sourceDiff = Boolean(left.artifact || focused.artifact)
+  const lhs = sourceDiff ? sourceOf(left) : null
+  const rhs = sourceDiff ? sourceOf(focused) : null
+  const changes = sourceDiff
+    ? fileNames.filter((f) => lhs[f] !== rhs[f])
+    : fieldsChanged(left.spec, focused.spec)
   return (
     <div className="versions-panel">
       <section className="version-intro">
@@ -210,8 +238,8 @@ function VersionPanel({ project, selected, choose, restore }) {
               <h3>版本对照</h3>
               <p>
                 {changes.length
-                  ? `${changes.length} 项配置发生变化`
-                  : '两个快照的配置相同'}
+                  ? `${changes.length} ${sourceDiff ? '个源文件' : '项配置'}发生变化`
+                  : '两个快照没有变更'}
               </p>
             </div>
             <div className="segmented" aria-label="对比模式">
@@ -247,8 +275,18 @@ function VersionPanel({ project, selected, choose, restore }) {
           </div>
           {compareView === 'visual' ? (
             <div className="side-by-side">
-              <PreviewFrame key={`left-${left.id}`} snapshot={left} />
-              <PreviewFrame key={`right-${focused.id}`} snapshot={focused} />
+              <PreviewFrame
+                key={`left-${left.id}`}
+                snapshot={left}
+                project={project}
+                readOnly
+              />
+              <PreviewFrame
+                key={`right-${focused.id}`}
+                snapshot={focused}
+                project={project}
+                readOnly
+              />
             </div>
           ) : (
             <div className="diff-list">
@@ -257,8 +295,20 @@ function VersionPanel({ project, selected, choose, restore }) {
                   <div key={key} className="diff-item">
                     <strong>{labels[key] || key}</strong>
                     <div>
-                      <del>{display(key, left.spec[key])}</del>
-                      <ins>{display(key, focused.spec[key])}</ins>
+                      <del>
+                        {sourceDiff ? (
+                          <pre>{lhs[key]}</pre>
+                        ) : (
+                          display(key, left.spec[key])
+                        )}
+                      </del>
+                      <ins>
+                        {sourceDiff ? (
+                          <pre>{rhs[key]}</pre>
+                        ) : (
+                          display(key, focused.spec[key])
+                        )}
+                      </ins>
                     </div>
                   </div>
                 ))
@@ -362,7 +412,7 @@ export function Workspace({
             <button
               type="button"
               className="subtle-btn download"
-              onClick={() => exportHTML(version)}
+              onClick={() => exportHTML(version, project)}
               title="导出独立 HTML"
               aria-label="导出 HTML"
             >
@@ -406,7 +456,7 @@ export function Workspace({
               </span>
               <span className="browser-address">
                 <span className="address-lock">⌑</span>
-                {version.spec.name} <span>/</span> preview
+                {appName(version)} <span>/</span> preview
               </span>
               {version.id !== project.head ? (
                 <button
@@ -426,6 +476,8 @@ export function Workspace({
             <PreviewFrame
               key={`${version.id}-${device}-${reload}`}
               snapshot={version}
+              project={project}
+              readOnly={version.id !== project.head}
               mobile={device === 'mobile'}
             />
           </div>
@@ -434,10 +486,15 @@ export function Workspace({
               <Check size={13} />{' '}
               {version.id === project.head ? '当前版本' : '历史快照'}{' '}
               <span>·</span> v{version.number} <span>·</span>{' '}
-              {kinds[version.spec.kind]}
+              {version.artifact ? 'AI 源码应用' : kinds[version.spec.kind]}
             </div>
             <span>
-              <ArrowUpRight size={13} /> 交互可用 · 不会联网
+              <ArrowUpRight size={13} />{' '}
+              {version.artifact
+                ? project.data?.kind === 'cloud'
+                  ? '应用数据 · 云端保存'
+                  : '应用数据 · 保存在此浏览器'
+                : '模板预览 · 操作不保存'}
             </span>
           </div>
         </div>

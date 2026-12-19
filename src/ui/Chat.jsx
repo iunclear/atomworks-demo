@@ -7,6 +7,9 @@ import {
   ChevronRight,
   CircleAlert,
   Coffee,
+  Coins,
+  Timer,
+  Package,
   Copy,
   FlaskConical,
   LayoutPanelLeft,
@@ -24,7 +27,33 @@ import {
 } from 'lucide-react'
 import { starters } from '../engine/generator.js'
 import { QUEUE_LIMIT } from '../engine/workspace.js'
+const aiRecipe =
+  '做一个叫「零钱账本」的个人记账工具。能新增、编辑和删除收支，录入类别、金额和日期，按类别筛选，统计本月收入、支出和结余。不要假数据，刷新后保留账目。'
+const codeStarters = [
+  { icon: 'coins', label: '零钱账本', prompt: aiRecipe },
+  {
+    icon: 'timer',
+    label: '番茄钟',
+    prompt:
+      '做一个可操作的番茄钟：可设置专注与休息时长，开始、暂停、重置，统计完成次数与历史记录，刷新后保留设置与记录。',
+  },
+  {
+    icon: 'package',
+    label: '库存管理',
+    prompt:
+      '做一个库存管理应用：可以添加、编辑和删除商品，录入数量与补货阈值，筛选低库存，刷新后保留商品数据。',
+  },
+  {
+    icon: 'layout',
+    label: '任务看板',
+    prompt:
+      '做一个项目任务看板，可新增、编辑和删除任务，支持优先级、状态切换和按状态筛选，刷新后保留任务。',
+  },
+]
 const starterIcons = {
+  coins: Coins,
+  timer: Timer,
+  package: Package,
   coffee: Coffee,
   layout: LayoutPanelLeft,
   store: Store,
@@ -229,7 +258,7 @@ function LiveTask({ run, resume, retryLocal, dismiss }) {
           <button type="button" className="subtle-btn" onClick={resume}>
             {failed ? '重试' : '继续'}
           </button>
-          {failed && run.mode === 'ai' && (
+          {failed && run.mode === 'ai' && retryLocal && (
             <button type="button" className="text-btn" onClick={retryLocal}>
               改用离线
             </button>
@@ -248,6 +277,7 @@ export function Chat({
   mode,
   setMode,
   ai,
+  checkingAI,
   submit,
   pause,
   resume,
@@ -265,10 +295,12 @@ export function Chat({
     input = useRef(null),
     followBottom = useRef(true)
   const { messages, queue, run } = project
+  const liveVersion = project.versions.find((v) => v.id === project.head)
+  const codeProject = Boolean(liveVersion?.artifact)
   const interrupted = run?.state === 'error' || run?.state === 'paused'
   const full = queue.length >= QUEUE_LIMIT && !interrupted
   const send = () => {
-    if (!text.trim() || full) return
+    if (!text.trim() || full || checkingAI) return
     if (interrupted) resume(text)
     else submit(text)
     setText('')
@@ -330,7 +362,12 @@ export function Chat({
               用一句话描述需求，Mike 会整理简报，Alex 会生成代码和交互预览。
             </p>
             <div className="starters">
-              {starters.map(({ icon, label, prompt }) => {
+              {(checkingAI
+                ? []
+                : ai && mode === 'ai'
+                  ? codeStarters
+                  : starters
+              ).map(({ icon, label, prompt }) => {
                 const Icon = starterIcons[icon]
                 return (
                   <button
@@ -357,10 +394,14 @@ export function Chat({
             resume(text)
             setText('')
           }}
-          retryLocal={() => {
-            retryLocal(text)
-            setText('')
-          }}
+          retryLocal={
+            codeProject
+              ? undefined
+              : () => {
+                  retryLocal(text)
+                  setText('')
+                }
+          }
           dismiss={dismiss}
         />
       </div>
@@ -370,9 +411,8 @@ export function Chat({
           !run &&
           !text &&
           (() => {
-            const spec = project.versions.find(
-              (v) => v.id === project.head,
-            ).spec
+            const spec = liveVersion?.spec
+            if (!spec) return null
             const theme = spec.theme === 'violet' ? '蓝色' : '紫色'
             const titles = {
               landing: `欢迎来到${spec.name}`,
@@ -439,13 +479,17 @@ export function Chat({
             <label
               className="mode-select"
               title={
-                ai ? '切换构建模式' : '此环境没有 AI 服务，离线引擎仍可生成应用'
+                ai ? '切换构建模式' : '此环境没有 AI 服务，只能使用离线模板'
               }
             >
               {mode === 'ai' ? <Sparkles /> : <FlaskConical />}
               <span className="sr-only">构建模式</span>
-              <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="local">离线构建</option>
+              <select
+                value={mode}
+                disabled={checkingAI}
+                onChange={(e) => setMode(e.target.value)}
+              >
+                <option value="local">离线模板</option>
                 {ai && <option value="ai">AI 构建</option>}
               </select>
             </label>
@@ -463,7 +507,7 @@ export function Chat({
               <button
                 type="submit"
                 className="send"
-                disabled={!text.trim() || full}
+                disabled={!text.trim() || full || checkingAI}
                 title={
                   interrupted ? '补充并继续' : run ? '加入队列' : '发送请求'
                 }

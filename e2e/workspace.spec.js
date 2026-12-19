@@ -83,9 +83,23 @@ test('API 构建等待时编辑、调整队列，暂停后用新要求续建', a
     const data = route.request().postDataJSON()
     requests.push(data.prompt)
     if (requests.length === 1) return // intentionally held; pausing aborts it in the client
-    const { localGenerate } = await import('../src/engine/generator.js')
+    const artifact = data.base?.format
+      ? structuredClone(data.base)
+      : {
+          format: 'code-v1',
+          name: '鹿野咖啡',
+          files: {
+            'index.html': '<h1>鹿野咖啡</h1><form id=contact-form></form>',
+            'styles.css': 'body{color:blue}',
+            'app.js': 'document.body.dataset.ready = 1;',
+          },
+        }
+    if (data.prompt.includes('移除联系表单'))
+      artifact.files['index.html'] = '<h1>鹿野咖啡</h1>'
+    if (data.prompt.includes('新内容'))
+      artifact.files['index.html'] = '<h1>新内容</h1>'
     await route
-      .fulfill({ json: localGenerate(data.prompt, data.base) })
+      .fulfill({ json: { action: 'build', summary: '已修改源码', artifact } })
       .catch(() => {})
   })
   await send(page, '主题改成紫色')

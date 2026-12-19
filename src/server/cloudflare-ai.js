@@ -1,20 +1,16 @@
-import { outputSchema } from './agent.js'
-
 export function aiProvider(env) {
   if (!env.AI) return undefined
   return async (messages) => {
-    const result = await env.AI.run(
-      env.AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-      {
-        messages,
-        max_tokens: 2200,
-        temperature: 0.2,
-        response_format: { type: 'json_schema', json_schema: outputSchema },
-      },
-    )
+    const result = await env.AI.run(env.AI_MODEL || '@cf/qwen/qwen3.8-27b', {
+      messages,
+      max_tokens: 6700,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      reasoning_effort: 'low',
+    })
     return (
-      result.response ??
       result.choices?.[0]?.message?.content ??
+      result.response ??
       result.result?.response ??
       (result.action ? result : null)
     )
@@ -37,5 +33,19 @@ export function softLimit(visitor, clock = Date.now()) {
   if (accepted >= 18 || hits >= 5) return false
   counts.set(visitor, hits + 1)
   accepted += 1
+  return true
+}
+
+const dataWindow = new Map()
+let dataTick = -1
+export function softDataLimit(visitor, clock = Date.now()) {
+  const minute = Math.floor(clock / 60000)
+  if (minute !== dataTick) {
+    dataWindow.clear()
+    dataTick = minute
+  }
+  const hits = dataWindow.get(visitor) || 0
+  if (hits >= 75 || (!hits && dataWindow.size >= 512)) return false
+  dataWindow.set(visitor, hits + 1)
   return true
 }

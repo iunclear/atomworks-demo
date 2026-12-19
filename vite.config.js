@@ -6,7 +6,13 @@ import { handleApi } from './src/server/agent.js'
 function localApi(env) {
   const mount = (server) => {
     server.middlewares.use(async (req, res, next) => {
-      if (!req.url?.startsWith('/api/')) return next()
+      if (!req.url?.startsWith('/api/')) {
+        res.setHeader(
+          'Content-Security-Policy',
+          "frame-src 'self' about:; object-src 'none'; base-uri 'self'",
+        )
+        return next()
+      }
       const control = new AbortController()
       res.on('close', () => {
         if (!res.writableFinished) control.abort()
@@ -31,7 +37,10 @@ function localApi(env) {
                 ).pathname.endsWith('/api/chat')
                 const response = await fetch(env.ATOMWORKS_AI_URL, {
                   method: 'POST',
-                  signal: AbortSignal.any([signal, AbortSignal.timeout(85000)]),
+                  signal: AbortSignal.any([
+                    signal,
+                    AbortSignal.timeout(115000),
+                  ]),
                   headers: {
                     'Content-Type': 'application/json',
                     ...(env.ATOMWORKS_AI_KEY
@@ -46,12 +55,12 @@ function localApi(env) {
                           stream: false,
                           think: false,
                           format: 'json',
-                          options: { temperature: 0.2, num_predict: 2100 },
+                          options: { temperature: 0.2, num_predict: 6500 },
                         }
                       : {
                           model: env.ATOMWORKS_AI_MODEL,
                           messages,
-                          max_tokens: 2500,
+                          max_tokens: 6500,
                           temperature: 0.2,
                           response_format: { type: 'json_object' },
                         },

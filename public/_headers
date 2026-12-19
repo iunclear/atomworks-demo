@@ -3,3 +3,4 @@
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: frame-src 'self' about:; object-src 'none'; base-uri 'self'

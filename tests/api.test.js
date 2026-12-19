@@ -17,10 +17,11 @@ test('capabilities report AI only when a provider is available', async () => {
   assert.deepEqual(await (await handleApi(req)).json(), {
     ai: false,
     label: null,
+    storage: 'browser',
   })
   assert.deepEqual(
     await (await handleApi(req, { provider: () => {}, label: 'test' })).json(),
-    { ai: true, label: 'test' },
+    { ai: true, label: 'test', storage: 'browser' },
   )
 })
 test('provider gets current state and returns checked structured output', async () => {
@@ -36,14 +37,23 @@ test('provider gets current state and returns checked structured output', async 
         assert.equal(JSON.parse(messages[1].content).current.theme, 'forest')
         return {
           action: 'build',
-          spec: { ...sample, theme: 'ocean' },
+          name: '鹿野咖啡',
+          files: {
+            'index.html': '<button id=next>继续</button>',
+            'styles.css': 'button{color:blue}',
+            'app.js':
+              "document.querySelector('button').addEventListener('click',e=>e.currentTarget.textContent='已完成')",
+          },
           summary: '主题已更新。',
         }
       },
     },
   )
   assert.equal(response.status, 200)
-  assert.equal((await response.json()).spec.theme, 'ocean')
+  assert.equal(
+    (await response.json()).artifact.files['styles.css'],
+    'button{color:blue}',
+  )
 })
 test('request validation runs before invoking AI', async () => {
   const provider = () => assert.fail('provider should not be called')

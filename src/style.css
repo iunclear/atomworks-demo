@@ -1763,3 +1763,29 @@ p {
     scroll-behavior: auto !important;
   }
 }
+.preview-frame:has(.preview-notice) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.preview-error {
+  padding: 8px 12px;
+  background: #fff2ec;
+  color: #8d3825;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.diff-item pre {
+  overflow: auto;
+  max-height: 160px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font: 11px/1.45 var(--mono);
+}
+
+.preview-readonly {
+  padding: 6px 10px;
+  background: #f7f0df;
+  color: #573715;
+  font-size: 11px;
+}

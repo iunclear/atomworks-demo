@@ -1,3 +1,4 @@
+import { appName, validateArtifact } from '../runtime/artifact.js'
 import { kinds, palettes, sample, validateSpec } from './spec.js'
 
 export const STORE_KEY = ['atomworks', 'workspace', 'v1'].join(':')
@@ -91,7 +92,9 @@ export function readState(storage) {
           throw new Error('无效项目')
         p.versions = p.versions.map((v) => ({
           ...v,
-          spec: validateSpec(v.spec),
+          ...(v.artifact
+            ? { artifact: validateArtifact(v.artifact) }
+            : { spec: validateSpec(v.spec) }),
         }))
         if (p.run?.state === 'running')
           p.run = {
@@ -267,8 +270,14 @@ export function reducer(s, a) {
               id: id(),
               number: (p.versions.at(-1)?.number ?? 0) + 1,
               parent: p.head,
-              spec: a.result.spec,
-              title: versionTitle(head?.spec, a.result.spec, a.changes),
+              ...(a.result.artifact
+                ? { artifact: a.result.artifact }
+                : { spec: a.result.spec }),
+              title: a.result.artifact
+                ? head?.artifact
+                  ? '更新应用源码'
+                  : `${a.result.artifact.name}初版`
+                : versionTitle(head?.spec, a.result.spec, a.changes),
               summary: a.result.summary,
               created: now(),
               mode: run.mode,
@@ -281,7 +290,15 @@ export function reducer(s, a) {
         })
         return goNext({
           ...p,
-          name: version?.spec.name || p.name,
+          name: version ? appName(version) : p.name,
+          data:
+            p.data ||
+            (a.result.artifact
+              ? {
+                  kind: a.storageMode === 'cloud' ? 'cloud' : 'browser',
+                  key: a.storageMode === 'cloud' ? `${id()}.${id()}` : id(),
+                }
+              : undefined),
           head: version?.id || p.head,
           versions: version ? versionList(p, version) : p.versions,
           messages: trimMessages([...p.messages, reply]),
@@ -304,7 +321,7 @@ export function reducer(s, a) {
         }
         return {
           ...p,
-          name: v.spec.name,
+          name: appName(v),
           head: v.id,
           versions: versionList(p, v),
           messages: trimMessages([
