@@ -3,7 +3,15 @@ import { validateArtifact } from './artifact.js'
 
 // Wrangler/esbuild may inject __name calls for nested functions when bundling.
 // The serialized browser scripts do not share the bundler's helper scope.
-const source = (fn) => `const __name=(value)=>value;(${fn.toString()})`
+const source = (fn) => {
+  const body = fn.toString()
+  const injected = [
+    ...new Set(
+      [...body.matchAll(/\b(__name\d*)\s*\(/g)].map((match) => match[1]),
+    ),
+  ]
+  return `${injected.map((name) => `const ${name}=(value)=>value;`).join('')}(${body})`
+}
 
 // Executed inside the credential-free sandbox. The code below is authored by the
 // host; only the fixed get/set/remove RPC protocol crosses the frame boundary.
