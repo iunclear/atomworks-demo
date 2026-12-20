@@ -1,6 +1,7 @@
 import { validateSpec } from '../engine/spec.js'
 import { validateArtifact } from '../runtime/artifact.js'
 import { codeMessages, parseCodeResult } from './code-agent.js'
+import { operatePublication } from './publications.js'
 import { applicationBodyLimit, operateAppData } from './app-data.js'
 
 export const maxBody = 280000
@@ -70,7 +71,7 @@ function json(data, status = 200) {
 }
 export async function handleApi(
   request,
-  { provider, label, checkLimit, database } = {},
+  { provider, label, checkLimit, database, publications } = {},
 ) {
   const url = new URL(request.url)
   if (url.pathname === '/api/capabilities' && request.method === 'GET')
@@ -78,14 +79,17 @@ export async function handleApi(
       ai: Boolean(provider),
       label: label || null,
       storage: database ? 'cloud' : 'browser',
+      publishing: Boolean(publications),
     })
-  if (!['/api/build', '/api/app-data'].includes(url.pathname))
+  if (
+    !['/api/build', '/api/app-data', '/api/publications'].includes(url.pathname)
+  )
     return json({ error: '找不到此接口。' }, 404)
   if (request.method !== 'POST') return json({ error: '请用 POST 提交。' }, 405)
   const origin = request.headers.get('Origin')
   if (
     (origin && origin !== url.origin) ||
-    (url.pathname === '/api/app-data' && origin !== url.origin)
+    (url.pathname !== '/api/build' && origin !== url.origin)
   )
     return json({ error: '仅接受同源请求。' }, 403)
   if (
@@ -94,6 +98,34 @@ export async function handleApi(
     )
   )
     return json({ error: '请提交 JSON。' }, 415)
+  if (url.pathname === '/api/publications') {
+    if (!publications) return json({ error: '此实例尚未配置发布服务。' }, 503)
+    let input
+    try {
+      input = await readJson(request)
+    } catch (error) {
+      return json({ error: error.message }, 400)
+    }
+    try {
+      if (
+        checkLimit &&
+        !(await checkLimit(
+          input?.action === 'status' ? 'publication-read' : 'publication-write',
+        ))
+      )
+        return json({ error: '发布请求过于频繁，请稍后再试。' }, 429)
+      return json(await operatePublication(publications, input))
+    } catch (error) {
+      return json(
+        {
+          error: error.status
+            ? error.message
+            : '发布服务暂时不可用，请查看状态后再试。',
+        },
+        error.status || 503,
+      )
+    }
+  }
   if (url.pathname === '/api/app-data') {
     if (!database) return json({ error: '云端数据存储未配置。' }, 503)
     try {

@@ -18,10 +18,11 @@ test('capabilities report AI only when a provider is available', async () => {
     ai: false,
     label: null,
     storage: 'browser',
+    publishing: false,
   })
   assert.deepEqual(
     await (await handleApi(req, { provider: () => {}, label: 'test' })).json(),
-    { ai: true, label: 'test', storage: 'browser' },
+    { ai: true, label: 'test', storage: 'browser', publishing: false },
   )
 })
 test('provider gets current state and returns checked structured output', async () => {

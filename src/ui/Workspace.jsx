@@ -10,6 +10,7 @@ import {
   FileJson2,
   FlaskConical,
   History,
+  Globe2,
   Monitor,
   RotateCcw,
   Smartphone,
@@ -334,6 +335,7 @@ export function Workspace({
   copy,
   onFullscreen,
   returnToCurrent,
+  onPublish,
 }) {
   const [device, setDevice] = useState('desktop')
   const [reload, setReload] = useState(0)
@@ -367,6 +369,20 @@ export function Workspace({
         </div>
         {version && (
           <div className="work-actions">
+            {version.artifact && (
+              <button
+                type="button"
+                className="primary-btn release-button"
+                aria-label="发布应用"
+                onClick={() => onPublish(version)}
+                title="发布为任何人可访问的链接"
+              >
+                <Globe2 size={15} />
+                <span>
+                  {project.publication?.info?.online ? '管理发布' : '发布'}
+                </span>
+              </button>
+            )}
             {tab === 'preview' && (
               <>
                 <div className="segmented devices" aria-label="预览设备">

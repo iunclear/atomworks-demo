@@ -11,6 +11,13 @@
 
 现有「鹿野咖啡」初始样例和「离线模板」保留：它们不调用模型，仍只有四种固定模板，模板预览操作不持久化。AI 请求失败会显示原因，不会悄悄用模板替代。
 
+## 发布应用
+
+- 进入 **AI 构建**生成的版本，点击右上角 **发布**，确认后可复制独立网址 `/apps/<应用 ID>`。链接访问不需要工作台、登录或发布者的设备保持在线。
+- 再生成新版时，原链接继续显示正在发布的版本。确认「更新为 vN」后，同一地址切换到新版。也可以主动下线；下线后公共地址返回 404。
+- 发布不上传提示词、聊天或草稿，也不复制预览数据。访客在各自浏览器保存自己的应用数据，同一链接更新不会清空数据。没有共享表单收集、用户账号或端到端自定义服务端。
+- 当前是免登录 Demo：发布管理凭证保存在发布者浏览器的工作台中，清除站点数据会失去更新/下线权限；不要把工作台导出的私密管理数据分享出去。
+
 ## 本地运行
 
 需要 Node.js ≥ 22.12。
@@ -49,3 +56,17 @@ npm run build
 线上部署到 Cloudflare Pages + Pages Functions，使用 Workers AI（Qwen3.8 27B）生成代码。创建同名 Pages 项目后运行 `npm run deploy`。仅需离线时，`dist/` 也可放在静态主机。`npm run deploy:worker` 为有 Workers 权限的账号提供替代。
 
 可选云存储：创建 D1 数据库并在对应 Wrangler 配置加 `d1_databases: [{binding: "APP_DATA", database_name: "atomworks-app-data", database_id: "<实参>"}]`，再用 `npx wrangler d1 migrations apply APP_DATA --remote` 初始化后重新部署。无 D1 绑定时 API 会明确返回 `storage: "browser"`，不会声称已连接云数据库。匿名云数据空间使用随机访问标识，仅由宿主处理；对外大规模使用前应接入正式用户身份、全局配额和审计。
+
+### 为生产站点启用发布
+
+新建独立 D1 数据库 `atomworks-publications`，将 `PUBLICATIONS` 绑定写入 `wrangler.jsonc`（或 Workers 对应配置），执行 `npx wrangler d1 migrations apply PUBLICATIONS --remote`，再运行 `npm run deploy`。初始化权限需要 `d1:write`，Pages 部署需要 `pages:write`。`/api/capabilities` 的 `publishing: true` 只表示已配置，再实际发布、更新、下线验证存储与公开路由。
+
+```jsonc
+"d1_databases": [{
+  "binding": "PUBLICATIONS",
+  "database_name": "atomworks-publications",
+  "database_id": "<创建后返回的 ID>"
+}]
+```
+
+没有绑定时，生产工作台会明确提示发布不可用，不会把预览或导出冒充公开网址。本地 `npm run dev` 自动在 `.wrangler/dev/publications.sqlite` 保存发布版本，可用 `ATOMWORKS_PUBLISH_DB` 指定开发数据库；本地链接只能访问相应开发服务器。公共页面同样隔离模型脚本，发布的对象只包含源码与版本元数据。

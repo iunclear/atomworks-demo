@@ -1,6 +1,10 @@
 import { escapeHtml } from '../engine/render.js'
 import { validateArtifact } from './artifact.js'
 
+// Wrangler/esbuild may inject __name calls for nested functions when bundling.
+// The serialized browser scripts do not share the bundler's helper scope.
+const source = (fn) => `const __name=(value)=>value;(${fn.toString()})`
+
 // Executed inside the credential-free sandbox. The code below is authored by the
 // host; only the fixed get/set/remove RPC protocol crosses the frame boundary.
 function installBridge(key) {
@@ -152,7 +156,7 @@ export function artifactDocument(
 ) {
   const { name, files } = validateArtifact(input)
   const csp = `default-src 'none'; base-uri 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'`
-  const hostCode = `(${installBridge.toString()})(${JSON.stringify(bridgeKey)});`
+  const hostCode = `${source(installBridge)}(${JSON.stringify(bridgeKey)});`
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(name)}</title><style>${files['styles.css']}</style></head><body>${files['index.html']}\n<script nonce="${nonce}">${hostCode}</script><script nonce="${nonce}">${files['app.js']}</script></body></html>`
 }
 
@@ -210,13 +214,19 @@ function startExport({ html, key, namespace }) {
   frame.srcdoc = html
   document.body.append(frame)
 }
-export function exportArtifact(artifact, namespace) {
-  const nonce = crypto.randomUUID()
+export function exportArtifact(
+  artifact,
+  namespace,
+  { published = false, nonce = crypto.randomUUID() } = {},
+) {
   const key = crypto.randomUUID()
   const options = JSON.stringify({
     html: artifactDocument(artifact, { bridgeKey: key, nonce }),
     key,
     namespace: namespace || key,
   }).replaceAll('<', '\\u003c')
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><title>${escapeHtml(artifact.name)}</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style></head><body><script nonce="${nonce}">(${startExport.toString()})(${options});</script></body></html>`
+  const banner = published
+    ? '<header><a href="/">Atomworks 发布的应用</a><span>数据保存在此浏览器</span></header>'
+    : ''
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><title>${escapeHtml(artifact.name)}</title><style>html,body{margin:0;width:100%;height:100%;}body{display:grid;grid-template-rows:${published ? 'auto ' : ''}minmax(0,1fr)}iframe{display:block;width:100%;height:100%;border:0}header{display:flex;justify-content:space-between;gap:10px;padding:8px 14px;background:#f5f0ff;color:#4d3f65;border-bottom:1px solid #e9e1f3;font:12px system-ui}header a{color:inherit;font-weight:600}</style></head><body>${banner}<script nonce="${nonce}">${source(startExport)}(${options});</script></body></html>`
 }

@@ -49,3 +49,20 @@ export function softDataLimit(visitor, clock = Date.now()) {
   dataWindow.set(visitor, hits + 1)
   return true
 }
+
+const publishHits = new Map()
+let publishWindow = -1
+let totalPublishes = 0
+export function softPublishLimit(visitor, now = Date.now()) {
+  const minute = Math.floor(now / 60000)
+  if (minute !== publishWindow) {
+    publishWindow = minute
+    totalPublishes = 0
+    publishHits.clear()
+  }
+  const n = publishHits.get(visitor) || 0
+  if (n >= 8 || totalPublishes >= 40) return false
+  totalPublishes++
+  publishHits.set(visitor, n + 1)
+  return true
+}

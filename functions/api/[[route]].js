@@ -3,6 +3,7 @@ import {
   aiProvider,
   softLimit,
   softDataLimit,
+  softPublishLimit,
 } from '../../src/server/cloudflare-ai.js'
 
 export function onRequest({ request, env }) {
@@ -10,9 +11,13 @@ export function onRequest({ request, env }) {
     label: 'Workers AI',
     provider: aiProvider(env),
     database: env.APP_DATA,
-    checkLimit: (kind) =>
-      (kind === 'data' ? softDataLimit : softLimit)(
-        request.headers.get('CF-Connecting-IP') || 'unknown',
-      ),
+    publications: env.PUBLICATIONS,
+    checkLimit: (kind) => {
+      const visitor = request.headers.get('CF-Connecting-IP') || 'unknown'
+      if (kind === 'publication-write') return softPublishLimit(visitor)
+      if (kind === 'data' || kind === 'publication-read')
+        return softDataLimit(visitor)
+      return softLimit(visitor)
+    },
   })
 }

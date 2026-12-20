@@ -2,11 +2,18 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Readable } from 'node:stream'
 import { handleApi } from './src/server/agent.js'
+import { localPublications } from './src/server/local-publications.js'
+import { publicApp } from './src/server/publications.js'
 
 function localApi(env) {
   const mount = (server) => {
+    const database = localPublications(
+      env.ATOMWORKS_PUBLISH_DB || '.wrangler/dev/publications.sqlite',
+    )
+    server.httpServer?.once('close', () => database.close())
     server.middlewares.use(async (req, res, next) => {
-      if (!req.url?.startsWith('/api/')) {
+      const published = /^\/apps(?:[/?]|$)/.test(req.url || '')
+      if (!published && !req.url?.startsWith('/api/')) {
         res.setHeader(
           'Content-Security-Policy',
           "frame-src 'self' about:; object-src 'none'; base-uri 'self'",
@@ -76,10 +83,13 @@ function localApi(env) {
                   : data.choices?.[0]?.message?.content
               }
             : undefined
-        const response = await handleApi(request, {
-          provider,
-          label: env.ATOMWORKS_AI_MODEL,
-        })
+        const response = published
+          ? await publicApp(request, database)
+          : await handleApi(request, {
+              provider,
+              label: env.ATOMWORKS_AI_MODEL,
+              publications: database,
+            })
         if (res.destroyed) return
         res.writeHead(response.status, Object.fromEntries(response.headers))
         res.end(await response.text())

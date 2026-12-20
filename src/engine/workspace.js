@@ -183,6 +183,12 @@ export function reducer(s, a) {
   return withProject(s, a.pid, (p) => {
     const run = p.run
     switch (a.type) {
+      case 'INIT_PUBLICATION':
+        return p.publication ? p : { ...p, publication: a.identity }
+      case 'PUBLICATION_STATUS':
+        return p.publication?.id === a.id
+          ? { ...p, publication: { ...p.publication, info: a.info } }
+          : p
       case 'SUBMIT': {
         const prompt = typeof a.prompt === 'string' ? a.prompt.trim() : ''
         if (

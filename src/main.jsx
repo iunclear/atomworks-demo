@@ -28,6 +28,11 @@ import { runJob } from './engine/runner.js'
 import { appName } from './runtime/artifact.js'
 import { appData, clearLocalApp } from './runtime/storage.js'
 import { Chat } from './ui/Chat.jsx'
+import { PublishApp } from './ui/PublishApp.jsx'
+import {
+  publicationIdentity,
+  publicationRequest,
+} from './runtime/publication-client.js'
 import { PreviewFrame, Workspace } from './ui/Workspace.jsx'
 import './style.css'
 
@@ -196,6 +201,7 @@ function App() {
   const [selected, setSelected] = useState(null)
   const [ai, setAI] = useState(false)
   const [checkingAI, setCheckingAI] = useState(true)
+  const [publishing, setPublishing] = useState(false)
   const [storageMode, setStorageMode] = useState('browser')
   const [mode, setMode] = useState('local')
   const [mobileView, setMobileView] = useState('chat')
@@ -222,6 +228,7 @@ function App() {
     fetch('/api/capabilities', { signal: controller.signal, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((r) => {
+        if (open && r) setPublishing(r.publishing === true)
         if (open && r?.ai) {
           setAI(true)
           setStorageMode(r.storage === 'cloud' ? 'cloud' : 'browser')
@@ -333,6 +340,30 @@ function App() {
   const dismissModal = () => {
     if (!deleting) setModal(null)
   }
+  const openPublish = (snapshot) => {
+    if (!snapshot?.artifact) return
+    let identity = project.publication && {
+      id: project.publication.id,
+      token: project.publication.token,
+    }
+    if (!identity && publishing) {
+      identity = publicationIdentity()
+      const projects = state.projects.map((p) =>
+        p.id === project.id ? { ...p, publication: identity } : p,
+      )
+      try {
+        window.localStorage.setItem(
+          STORE_KEY,
+          JSON.stringify({ ...state, projects }),
+        )
+      } catch {
+        showToast('浏览器无法保存发布管理信息，未创建公开链接。')
+        return
+      }
+      send({ type: 'INIT_PUBLICATION', identity })
+    }
+    setModal({ type: 'publish', snapshot, identity, projectId: project.id })
+  }
   const removeProject = async (target) => {
     if (
       deleting ||
@@ -341,6 +372,14 @@ function App() {
       return
     setDeleting(true)
     try {
+      if (target.publication) {
+        if (!publishing) throw new Error('无法确认公开应用的状态，未删除项目。')
+        const info = await publicationRequest(target.publication, 'status')
+        if (info.online)
+          await publicationRequest(target.publication, 'unpublish', {
+            expected: info.revision,
+          })
+      }
       if (target.data?.kind === 'cloud')
         await appData({ cloudKey: target.data.key }, 'clear')
       else if (target.data) await clearLocalApp(target.data.key || target.id)
@@ -470,6 +509,7 @@ function App() {
               setModal({ type: 'preview', snapshot: version })
             }
             returnToCurrent={() => setSelected(null)}
+            onPublish={openPublish}
           />
         </div>
         {storageError && (
@@ -482,6 +522,26 @@ function App() {
         <div className="toast" role="status">
           {toast}
         </div>
+      )}
+      {modal?.type === 'publish' && (
+        <Dialog label="发布应用" dismiss={dismissModal}>
+          <PublishApp
+            identity={modal.identity}
+            version={modal.snapshot}
+            enabled={publishing}
+            close={dismissModal}
+            copy={copy}
+            onStatus={(info) =>
+              modal.identity &&
+              dispatch({
+                type: 'PUBLICATION_STATUS',
+                pid: modal.projectId,
+                id: modal.identity.id,
+                info,
+              })
+            }
+          />
+        </Dialog>
       )}
       {modal?.type === 'edit' && (
         <EditDialog
@@ -526,7 +586,7 @@ function App() {
         <Dialog label="确认删除项目" dismiss={dismissModal}>
           <h2>删除「{modal.project.name}」？</h2>
           <p>
-            对话、任务、版本及该项目的应用数据都会被删除。已导出的文件不受影响。
+            对话、任务、版本及该项目的应用数据都会被删除。若应用已发布，也会先下线。已导出的文件不受影响。
           </p>
           <div className="modal-actions">
             <button type="button" className="subtle-btn" onClick={dismissModal}>
@@ -568,7 +628,9 @@ function App() {
           <ol className="help-steps">
             <li>新建项目，描述要搭建的网页，或选择一条示例。</li>
             <li>在聊天里跟进构建。继续发送会排队，也可以暂停后补充需求。</li>
-            <li>检查预览和源码，比较或恢复版本，最后导出独立 HTML。</li>
+            <li>
+              检查预览和源码，比较或恢复版本，可发布成独立网址，也可导出 HTML。
+            </li>
           </ol>
           <p>
             AI
