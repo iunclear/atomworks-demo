@@ -4,5 +4,12 @@
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-01",
   "ai": { "binding": "AI" },
+  "d1_databases": [
+    {
+      "binding": "PUBLICATIONS",
+      "database_name": "atomworks-publications",
+      "database_id": "b615f61e-a7e3-4777-85c6-5f59f7f67610"
+    }
+  ],
   "vars": { "AI_MODEL": "@cf/qwen/qwen3.8-27b" },
 }
